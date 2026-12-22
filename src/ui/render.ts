@@ -1,0 +1,78 @@
+import { stripVTControlCharacters, styleText } from "node:util";
+
+type Style = Parameters<typeof styleText>[0];
+
+const MAX_WIDTH = 90;
+
+function paint(style: Style, text: string, stream: NodeJS.WriteStream = process.stdout): string {
+  return styleText(style, text, { stream });
+}
+
+function clean(text: string): string {
+  return stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+}
+
+function inline(text: string): string {
+  const pattern = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:[^\s)]+)\)|(https?:\/\/[^\s)]+)/g;
+
+  return text.replace(pattern, (_, code, bold, label, target, url) => {
+    if (code) return paint("yellow", code);
+    if (bold) return paint("bold", inline(bold));
+    const link = paint(["cyan", "underline"], target ?? url);
+    return label && label !== target ? `${inline(label)}: ${link}` : link;
+  });
+}
+
+function wrap(text: string, first: string, rest: string): string {
+  const width = Math.min(process.stdout.columns || MAX_WIDTH, MAX_WIDTH);
+  const size = (value: string) => stripVTControlCharacters(value).length;
+  const lines: string[] = [];
+  let line = first;
+  let empty = true;
+
+  for (const word of text.split(/\s+/)) {
+    if (!empty && size(line) + 1 + size(word) > width) {
+      lines.push(line);
+      line = rest;
+      empty = true;
+    }
+    line += empty ? word : ` ${word}`;
+    empty = false;
+  }
+  return [...lines, line].join("\n");
+}
+
+export function renderAnswer(markdown: string): string {
+  let inCode = false;
+
+  const lines = clean(markdown).trim().split("\n").map((line) => {
+    if (/^\s*```/.test(line)) {
+      inCode = !inCode;
+      return null;
+    }
+    if (inCode) return `  ${paint("dim", "│")} ${paint("green", line)}`;
+    if (!line.trim()) return "";
+
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) return paint(["bold", "magenta"], heading[1].replace(/\*\*|`/g, ""));
+
+    const item = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
+    if (item) {
+      const marker = /\d/.test(item[2]) ? item[2] : "•";
+      const start = `  ${item[1]}`;
+      return wrap(inline(item[3]), `${start}${paint("cyan", marker)} `, `${start}${" ".repeat(marker.length + 1)}`);
+    }
+    return wrap(inline(line.trim()), "  ", "  ");
+  });
+
+  return `\n${lines.filter((line) => line !== null).join("\n")}\n`;
+}
+
+export function renderStep(name: string, args: string): string {
+  return paint("dim", `  → ${name} ${clean(args)}`, process.stderr);
+}
+
+export function renderError(error: unknown): string {
+  const message = clean(error instanceof Error ? error.message : String(error));
+  return `${paint(["bold", "red"], "✖ Error:", process.stderr)} ${message}`;
+}
