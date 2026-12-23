@@ -25,8 +25,6 @@ Where
 
 ## How it works
 
-## How it works
-
 The **model** decides what to do next, but it cannot execute anything. The **harness** is the code around it: it keeps the history, runs the tools and sends the results back.
 
 ```mermaid
