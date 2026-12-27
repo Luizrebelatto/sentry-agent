@@ -1,3 +1,4 @@
+import type { Candidate, Diagnosis } from "../diagnosis/schema.js";
 import { stripVTControlCharacters, styleText } from "node:util";
 
 type Style = Parameters<typeof styleText>[0];
@@ -66,6 +67,38 @@ export function renderAnswer(markdown: string): string {
   });
 
   return `\n${lines.filter((line) => line !== null).join("\n")}\n`;
+}
+
+export function renderDiagnosis(diagnosis: Diagnosis): string {
+  const files = diagnosis.suspectFiles.map((file) => {
+    const line = file.line === null ? "" : `:${file.line}`;
+    return `- \`${file.path}${line}\`${file.function ? ` in \`${file.function}\`` : ""}`;
+  });
+  return renderAnswer(
+    [
+      `## ${diagnosis.issueId}: ${diagnosis.title}`,
+      diagnosis.summary,
+      "",
+      "## Evidence from Sentry",
+      ...diagnosis.evidence.map((fact) => `- ${fact}`),
+      "",
+      `## Likely cause (${diagnosis.confidence} confidence)`,
+      diagnosis.likelyCause,
+      "",
+      "## Suspect files",
+      ...(files.length > 0 ? files : ["None identified."]),
+      "",
+      "## Link",
+      diagnosis.issueUrl,
+    ].join("\n"),
+  );
+}
+
+export function renderCandidates(message: string, candidates: Candidate[]): string {
+  const items = candidates.map(
+    ({ issueId, title, reason }, index) => `${index + 1}. **${issueId}** ${title}: ${reason}`,
+  );
+  return renderAnswer(["## Several errors could match", message, "", ...items].join("\n"));
 }
 
 export function renderStep(name: string, args: string): string {

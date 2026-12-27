@@ -9,6 +9,8 @@ const schema = z.object({
   SENTRY_AUTH_TOKEN: z.string().min(1),
   SENTRY_ORG: z.string().min(1),
   SENTRY_PROJECT: z.string().min(1),
+  // Optional: without it, the agent only diagnoses.
+  GITHUB_REPO: z.union([z.literal("").transform(() => undefined), z.string().regex(/^[\w.-]+\/[\w.-]+$/)]).optional(),
 });
 
 const parsed = schema.safeParse(process.env);

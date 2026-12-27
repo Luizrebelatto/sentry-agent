@@ -1,4 +1,4 @@
-import { callModel, type History } from "../llm/openai.js";
+import type { CallModel, History, OutputFormat } from "../llm/openai.js";
 import type { Toolbox } from "../tools/index.js";
 import { renderStep } from "../ui/render.js";
 
@@ -19,15 +19,24 @@ export async function runAgent(
   history: History,
   question: string,
   toolbox: Toolbox,
-): Promise<{ answer: string; history: History }> {
+  callModel: CallModel,
+  options: { instructions?: string; output?: OutputFormat } = {},
+): Promise<{ answer: string; history: History; completed: boolean }> {
   const input: History = [...history, { role: "user", content: question }];
 
   for (let step = 1; step <= MAX_STEPS; step++) {
-    const response = await callModel(INSTRUCTIONS, input, toolbox.definitions);
+    const response = await callModel(
+      options.instructions ?? INSTRUCTIONS,
+      input,
+      toolbox.definitions,
+      options.output,
+    );
     input.push(...(response.output as History));
 
     const calls = response.output.filter((item) => item.type === "function_call");
-    if (calls.length === 0) return { answer: response.output_text, history: input };
+    if (calls.length === 0) {
+      return { answer: response.output_text, history: input, completed: true };
+    }
 
     const results = await Promise.all(
       calls.map(async (call) => {
@@ -42,5 +51,9 @@ export async function runAgent(
     input.push(...results);
   }
 
-  return { answer: `Stopped after ${MAX_STEPS} steps without reaching an answer.`, history: input };
+  return {
+    answer: `Stopped after ${MAX_STEPS} steps without reaching an answer.`,
+    history: input,
+    completed: false,
+  };
 }
