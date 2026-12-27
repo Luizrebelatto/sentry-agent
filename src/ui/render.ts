@@ -1,9 +1,11 @@
+import type { Repo } from "../github/client.js";
 import type { Candidate, Diagnosis } from "../diagnosis/schema.js";
 import { stripVTControlCharacters, styleText } from "node:util";
 
 type Style = Parameters<typeof styleText>[0];
 
 const MAX_WIDTH = 90;
+const MAX_ARGS = 200;
 
 function paint(style: Style, text: string, stream: NodeJS.WriteStream = process.stdout): string {
   return styleText(style, text, { stream });
@@ -101,8 +103,26 @@ export function renderCandidates(message: string, candidates: Candidate[]): stri
   return renderAnswer(["## Several errors could match", message, "", ...items].join("\n"));
 }
 
+export function renderRepos(repos: Repo[], hidden: number): string {
+  const items = repos.map((repo, index) => `${index + 1}. ${repo.name}${repo.private ? " (private)" : ""}`);
+  if (items.length === 0) items.push("None found in your account.");
+  if (hidden > 0) items.push(`...and ${hidden} more. Type part of the name to filter.`);
+  return renderAnswer(["## Your repositories", ...items].join("\n"));
+}
+
+export function renderDiff(diff: string): string {
+  const colors: Record<string, Style> = { "+": "green", "-": "red", "@": "cyan" };
+  const lines = clean(diff).trimEnd().split("\n").map((line) => {
+    const color = colors[line[0]];
+    return `  ${color ? paint(color, line) : line}`;
+  });
+  return `\n${lines.join("\n")}\n`;
+}
+
 export function renderStep(name: string, args: string): string {
-  return paint("dim", `  → ${name} ${clean(args)}`, process.stderr);
+  const line = clean(args);
+  const short = line.length > MAX_ARGS ? `${line.slice(0, MAX_ARGS)}…` : line;
+  return paint("dim", `  → ${name} ${short}`, process.stderr);
 }
 
 export function renderError(error: unknown): string {

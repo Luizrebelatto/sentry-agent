@@ -7,7 +7,16 @@ import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 const SERVER = join(__dirname, "../../.tools/github-mcp-server");
 
 // Used by the harness only. The model is never offered these tools.
-const TOOLS = ["get_me", "list_issues", "issue_write"];
+const TOOLS = [
+  "get_me",
+  "search_repositories",
+  "list_issues",
+  "issue_write",
+  "list_pull_requests",
+  "create_branch",
+  "push_files",
+  "create_pull_request",
+];
 
 export async function connectGitHub(): Promise<Client> {
   if (!existsSync(SERVER)) {

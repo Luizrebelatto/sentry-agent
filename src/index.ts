@@ -1,9 +1,16 @@
 import { createInterface } from "node:readline/promises";
 import { runAgent } from "./agent/loop.js";
+import { chooseRepo } from "./commands/choose-repo.js";
 import { fix } from "./commands/fix.js";
 import { openIssue } from "./commands/open-issue.js";
+import { openPullRequest } from "./commands/open-pull-request.js";
 import { env } from "./config/env.js";
-import { createGitHub } from "./github/client.js";
+import type { Diagnosis } from "./diagnosis/schema.js";
+import { proposeFix } from "./fix/propose.js";
+import { checkDocker, createSandbox } from "./fix/sandbox.js";
+import { cloneWorkspace } from "./fix/workspace.js";
+import { createAccount, createGitHub, type GitHub } from "./github/client.js";
+import { issuePrefix } from "./github/issue.js";
 import { callModel, type History } from "./llm/openai.js";
 import { connectGitHub } from "./mcp/github.js";
 import { connectSentry } from "./mcp/sentry.js";
@@ -60,15 +67,53 @@ async function runFix(bug: string, toolbox: Toolbox): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  if (!env.GITHUB_REPO) {
-    console.log("Set GITHUB_REPO in .env to open a GitHub issue for this bug.");
-    return;
-  }
   const client = await connectGitHub();
   try {
-    await openIssue(diagnosis, createGitHub(client, env.GITHUB_REPO));
+    console.error("Logging in to GitHub. Approve the access in your browser.");
+    const account = createAccount(client);
+    await account.login();
+    const repo = await chooseRepo(account, env.GITHUB_REPO);
+    if (!repo) {
+      console.log("No repository chosen. Nothing was created.");
+      return;
+    }
+    const github = createGitHub(client, repo, account);
+    const issueUrl = await openIssue(diagnosis, github);
+    if (issueUrl && !(await fixCode(diagnosis, issueUrl, github))) process.exitCode = 1;
   } finally {
     await client.close();
+  }
+}
+
+// Returns whether there is an open pull request at the end.
+async function fixCode(diagnosis: Diagnosis, issueUrl: string, github: GitHub): Promise<boolean> {
+  const existing = await github.findOpenPullRequest(issuePrefix(diagnosis.issueId));
+  if (existing) {
+    console.log(renderAnswer(`## Pull request already open\n${existing}`));
+    return true;
+  }
+  if (!env.TEST_COMMAND) {
+    console.log("Set TEST_COMMAND in .env to write a fix and open a pull request.");
+    return false;
+  }
+
+  checkDocker();
+  console.error(`Cloning ${github.repo} and running its tests...`);
+  const workspace = cloneWorkspace(`https://github.com/${github.repo}.git`);
+  try {
+    const sandbox = createSandbox(workspace.root, {
+      image: env.SANDBOX_IMAGE,
+      setupCommand: env.SETUP_COMMAND,
+      testCommand: env.TEST_COMMAND,
+    });
+    const result = await proposeFix(diagnosis, workspace, sandbox, callModel);
+    if ("reason" in result) {
+      console.log(renderAnswer(`## No fix\n${result.reason}`));
+      return false;
+    }
+    return (await openPullRequest(diagnosis, issueUrl, result.proposal, workspace, github)) !== null;
+  } finally {
+    workspace.remove();
   }
 }
 

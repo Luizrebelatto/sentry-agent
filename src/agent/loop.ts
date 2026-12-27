@@ -20,11 +20,12 @@ export async function runAgent(
   question: string,
   toolbox: Toolbox,
   callModel: CallModel,
-  options: { instructions?: string; output?: OutputFormat } = {},
+  options: { instructions?: string; output?: OutputFormat; maxSteps?: number } = {},
 ): Promise<{ answer: string; history: History; completed: boolean }> {
+  const maxSteps = options.maxSteps ?? MAX_STEPS;
   const input: History = [...history, { role: "user", content: question }];
 
-  for (let step = 1; step <= MAX_STEPS; step++) {
+  for (let step = 1; step <= maxSteps; step++) {
     const response = await callModel(
       options.instructions ?? INSTRUCTIONS,
       input,
@@ -52,7 +53,7 @@ export async function runAgent(
   }
 
   return {
-    answer: `Stopped after ${MAX_STEPS} steps without reaching an answer.`,
+    answer: `Stopped after ${maxSteps} steps without reaching an answer.`,
     history: input,
     completed: false,
   };

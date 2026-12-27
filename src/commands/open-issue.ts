@@ -10,7 +10,6 @@ export async function openIssue(
   github: GitHub,
   askUser: (question: string) => Promise<string> = ask,
 ): Promise<string | null> {
-  console.error("Logging in to GitHub. Approve the access in your browser.");
   const user = await github.login();
 
   const existing = await github.findOpenIssue(issuePrefix(diagnosis.issueId));
