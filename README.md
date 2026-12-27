@@ -1,8 +1,8 @@
 # Sentry Agent
 
-Ask a question in plain language, and it queries the Sentry API, reads the stack trace and explains what went wrong.
+Describe a bug in plain language. The agent finds the matching error in Sentry, reads the stack trace, explains the likely cause and, if you approve, opens a GitHub issue.
 
-It is also a small **agent harness written from scratch**, with no agent framework, so you can see how each part works.
+It is a command-line AI agent with its own ***harness, written from scratch in TypeScript***. There is no agent framework, so you can follow every step from the question to the answer.
 
 ```console
 $ npm run dev -- "explain the error NODE-1"
