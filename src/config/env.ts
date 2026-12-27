@@ -9,7 +9,6 @@ const schema = z.object({
   SENTRY_AUTH_TOKEN: z.string().min(1),
   SENTRY_ORG: z.string().min(1),
   SENTRY_PROJECT: z.string().min(1),
-  SENTRY_BASE_URL: z.url().default("https://sentry.io/api/0"),
 });
 
 const parsed = schema.safeParse(process.env);

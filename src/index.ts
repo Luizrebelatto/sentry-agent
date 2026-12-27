@@ -1,12 +1,23 @@
 import { createInterface } from "node:readline/promises";
 import { runAgent } from "./agent/loop.js";
 import type { History } from "./llm/openai.js";
+import { connectSentry } from "./mcp/sentry.js";
+import { loadTools, type Toolbox } from "./tools/index.js";
 import { renderAnswer, renderError } from "./ui/render.js";
 
 async function main(): Promise<void> {
+  const client = await connectSentry();
+  try {
+    await run(await loadTools(client));
+  } finally {
+    await client.close();
+  }
+}
+
+async function run(toolbox: Toolbox): Promise<void> {
   const question = process.argv.slice(2).join(" ").trim();
   if (question) {
-    console.log(renderAnswer((await runAgent([], question)).answer));
+    console.log(renderAnswer((await runAgent([], question, toolbox)).answer));
     return;
   }
 
@@ -20,7 +31,7 @@ async function main(): Promise<void> {
     const text = line.trim();
     if (!text || text === "exit") break;
     try {
-      const result = await runAgent(history, text);
+      const result = await runAgent(history, text, toolbox);
       history = result.history;
       console.log(renderAnswer(result.answer));
     } catch (error) {
