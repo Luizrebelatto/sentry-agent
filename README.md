@@ -18,101 +18,46 @@ Where
   • Function: loadProfile
 ```
 
-## Tools
-- list_issues: list and search errors on project
-- get_issue: error summary: status, events, users, data
-- get_latest_event: Exception, stack trace, tags, and breadcrumbs for the most recent event
+## Functions
 
-## How it works
+- **Chat about errors:** ask questions and get answers based on your Sentry data.
+- **Diagnose a bug:** match a description to a Sentry error, with facts kept apart from guesses.
+- **Open a GitHub issue:** without duplicates, and only after you confirm.
+- **Write a fix:** in a separate copy of the repository, with a test that reproduces the bug.
+- **Open the pull request:** linked to the issue and assigned to you, after you review the diff.
 
-The **model** decides what to do next, but it cannot execute anything. The **harness** is the code around it: it keeps the history, runs the tools and sends the results back.
+## Components Arquitecture
+<img width="1115" height="1807" alt="agent-sentry" src="https://github.com/user-attachments/assets/edab01de-49b1-471f-bc70-0bf23dc37d50" />
 
-```mermaid
-flowchart TB
-    user(["👤 You"])
+#### Workflow
 
-    subgraph harness["⚙️ Harness"]
-        direction TB
-        cli["<b>index.ts</b><br/>Question or chat"]
-        loop["<b>agent/loop.ts</b><br/>Up to 10 steps"]
-        instructions["<b>INSTRUCTIONS</b><br/>Role, rules, format"]
-        history[("<b>History</b><br/>Questions, answers,<br/>tool calls, results")]
-        llm["<b>llm/openai.ts</b><br/>One model call"]
-        tools["<b>tools/index.ts</b><br/>list_issues<br/>get_issue<br/>get_latest_event"]
-        client["<b>sentry/client.ts</b><br/>Read-only,<br/>returns summaries"]
-        ui["<b>ui/render.ts</b><br/>Formats the answer"]
-    end
+The fixed path from bug to pull request. The model cannot skip a step, change the order or publish anything. It only supplies content, such as the diagnosis and the fix, and the code checks it before moving on.
 
-    openai{{"🧠 OpenAI Responses API"}}
-    sentry[("🐞 Sentry API")]
+- **Diagnosis:** turns the model's answer into a validated report, and lets you choose when several errors match.
+- **Issue:** drafts the issue, removes sensitive data, looks for duplicates and asks for approval.
+- **Fix:** asks the model for a fix, then runs the tests itself, with and without it.
+- **Pull request:** shows the diff, asks for approval, pushes the branch, opens the pull request and assigns it.
 
-    user -->|"question"| cli
-    cli --> loop
-    instructions --> loop
-    loop <--> history
-    loop -->|"instructions + history"| llm
-    llm <-->|"tool calls or text"| openai
-    tools -.->|"names, descriptions, schemas"| llm
-    loop <-->|"tool call / result"| tools
-    tools <--> client
-    client <-->|"GET + token"| sentry
-    loop -->|"final answer"| ui
-    ui -->|"formatted answer"| user
+#### Harness
 
-    classDef person fill:#ede9fe,stroke:#7c3aed,color:#2e1065
-    classDef core fill:#dbeafe,stroke:#2563eb,color:#172554
-    classDef data fill:#fef3c7,stroke:#d97706,color:#451a03
-    classDef external fill:#dcfce7,stroke:#16a34a,color:#052e16
-    class user person
-    class cli,loop,llm,tools,client,ui core
-    class instructions,history data
-    class openai,sentry external
-```
+The code around the model. A model only produces text: it cannot search Sentry or edit a file by itself. The harness sends it the history, runs the tools it asks for, returns the results and repeats until there is an answer or the step limit is reached.
 
-`config/env.ts` is not shown: it validates `.env` at startup and supplies the keys and settings to the OpenAI and Sentry clients.
+- **Agent loop:** runs that cycle and keeps the history.
+- **Model client:** makes one OpenAI call. Tests replace it with a fake model.
+- **Sentry tools:** what the model may use to investigate. Read-only.
+- **Code tools:** what the model may use to fix the bug: read, search, edit and run the tests.
 
-### One question, step by step
+The chat and the diagnosis only get the Sentry tools, and the fix only gets the code tools.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor You
-    participant Agent as Agent loop
-    participant AI as OpenAI
-    participant Tools
-    participant Sentry as Sentry API
+#### Adapters
 
-    You->>Agent: "Explain the latest error"
+The connections to everything outside the agent. Each one hides the details of a service, so the other layers can ask for "create an issue" without knowing how GitHub works.
 
-    rect rgba(37, 99, 235, 0.10)
-        Note over Agent,Sentry: Step 1: find the error
-        Agent->>AI: Instructions + question + tool list
-        AI-->>Agent: Tool call: list_issues
-        Agent->>Tools: Run list_issues
-        Tools->>Tools: Validate arguments with Zod
-        Tools->>Sentry: GET /issues/
-        Sentry-->>Tools: Issues as JSON
-        Tools-->>Agent: Short summary
-    end
+- **Sentry client:** connects to the Sentry MCP server.
+- **GitHub client:** logs in and makes every write to GitHub.
+- **Workspace:** a temporary copy of the repository. It blocks paths the model may not touch.
+- **Sandbox:** runs the test command in a Docker container.
 
-    rect rgba(217, 119, 6, 0.10)
-        Note over Agent,Sentry: Step 2: read the stack trace
-        Agent->>AI: Full history + result
-        AI-->>Agent: Tool call: get_latest_event
-        Agent->>Tools: Run get_latest_event
-        Tools->>Sentry: GET /issues/{id}/events/latest/
-        Sentry-->>Tools: Event as JSON
-        Tools-->>Agent: Exception, frames, breadcrumbs
-    end
-
-    rect rgba(22, 163, 74, 0.10)
-        Note over Agent,AI: Step 3: answer
-        Agent->>AI: Full history + result
-        AI-->>Agent: Text, no tool call
-    end
-
-    Agent-->>You: Formatted explanation
-```
 
 ## Demo
 
